@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Dependency direction & sanitization gates
+        run: bun run check:gates
+
+      - name: Build Node ESM library & single-file Amp bundle
+        run: bun run build
+
+      - name: Verify Node 20+ ESM direct imports
+        run: >-
+          node -e "Promise.all([import('./dist/core/index.js'), import('./dist/format/index.js'), import('./dist/storage/index.js'), import('./dist/amp-plugin/index.js')]).then(([core, format, storage, amp]) => { if (typeof core.reduceEvent !== 'function' || typeof core.getEffectiveDiagnosis !== 'function' || typeof format.formatLiveCardStatus !== 'function' || typeof storage.ensurePrivateDirectory !== 'function' || typeof amp.default !== 'function') process.exit(1); console.log('Node ESM imports OK'); })"
+
+      - name: Run unit & integration tests
+        run: bun test

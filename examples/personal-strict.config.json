@@ -1,0 +1,16 @@
+{
+  "profile": "strict",
+  "locale": "auto",
+  "storageFailurePolicy": "deny-readonly",
+  "defaultMaxReadonly": 40,
+  "defaultMaxSameFileReads": 6,
+  "readonlyTaskMaxReadonly": 80,
+  "readonlyTaskMaxSameFileReads": 12,
+  "maxReadonlyRecoveries": 3,
+  "maxWrapupChecksAfterBreak": 2,
+  "modelAliases": {
+    "openai/gpt-5": "GPT5",
+    "anthropic/claude-sonnet-4-5": "Sonnet4.5",
+    "google/gemini-2.5-pro": "Gem2.5Pro"
+  }
+}
