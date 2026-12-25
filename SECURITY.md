@@ -21,6 +21,13 @@ Only three trusted channels can disable or reset guardrails:
 
 Every trusted disable or manual lock reset surfaces `disabled:<source>` on the status bar and appends a salted audit entry to `~/.local/state/task-budget/audit.jsonl` (`0600`).
 
+### Trusted Host Environment Configuration Overrides
+
+For ephemeral sandboxes, Amp Orbs, and CI runners without persistent `~/.config/task-budget/config.json`, `task-budget` also accepts four optional configuration variables strictly from the trusted host `process.env`: `TASK_BUDGET_PROFILE`, `TASK_BUDGET_LOCALE`, `TASK_BUDGET_STORAGE_FAILURE_POLICY`, and `TASK_BUDGET_MODEL_ALIASES`.
+
+- **Precedence**: `~/.config/task-budget/config.json` < `amp.configuration` < trusted host environment variables (`modelAliases` merges shallowly in the same order).
+- **Trust Boundary & Fail-Safe Parsing**: Only the host process environment is read—never prompts, tool inputs, shell commands, or repository `.env` files. Unrecognized or malformed values are silently ignored without throwing.
+
 ## Local-Only Privacy & Filesystem Hardening
 
 - **Zero Telemetry by Default**: `task-budget` makes zero outbound network calls and includes no remote sync transport.

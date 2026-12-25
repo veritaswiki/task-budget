@@ -5,6 +5,7 @@ import path from 'node:path'
 import {
 	loadTrustedUserConfig,
 	loadTrustedUserConfigSync,
+	parseEnvConfig,
 	resolveRuntimeSettings,
 } from '../../src/storage/config'
 import {
@@ -206,5 +207,177 @@ describe('Storage security boundaries, salted ledger & trusted user config', () 
 		expect(store.getSync('a')).toBeNull()
 		expect(store.getSync('b')).not.toBeNull()
 		expect(store.getSync('c')).not.toBeNull()
+	})
+
+	test('parseEnvConfig parses trusted host env overrides (JSON & comma-separated modelAliases) and trims/caps values', () => {
+		const parsedJson = parseEnvConfig({
+			TASK_BUDGET_PROFILE: '  STRICT  ',
+			TASK_BUDGET_LOCALE: ' Auto ',
+			TASK_BUDGET_STORAGE_FAILURE_POLICY: ' DENY-READONLY ',
+			TASK_BUDGET_MODEL_ALIASES: JSON.stringify({
+				' openai/gpt-5 ': '  GPT5  ',
+				'custom/long-name': '12345678901234567890',
+				'': 'ignored-empty-key',
+				'ignored-empty-val': '   ',
+				'ignored-non-string': 42,
+			}),
+		})
+		expect(parsedJson).toEqual({
+			profile: 'strict',
+			locale: 'auto',
+			storageFailurePolicy: 'deny-readonly',
+			modelAliases: {
+				'openai/gpt-5': 'GPT5',
+				'custom/long-name': '1234567890123456',
+			},
+		})
+
+		const parsedComma = parseEnvConfig({
+			TASK_BUDGET_PROFILE: 'observe',
+			TASK_BUDGET_LOCALE: 'ZH',
+			TASK_BUDGET_STORAGE_FAILURE_POLICY: 'warn-allow',
+			TASK_BUDGET_MODEL_ALIASES:
+				' openai/gpt-5 = GPT5 , custom/very-long=ABCDEFGHIJKLMNOPQRST , malformed , =missingKey , missingVal= ',
+		})
+		expect(parsedComma).toEqual({
+			profile: 'observe',
+			locale: 'zh',
+			storageFailurePolicy: 'warn-allow',
+			modelAliases: {
+				'openai/gpt-5': 'GPT5',
+				'custom/very-long': 'ABCDEFGHIJKLMNOP',
+			},
+		})
+	})
+
+	test('parseEnvConfig silently ignores invalid values, malformed JSON, non-object JSON, and prototype keys', () => {
+		const invalidCases: Array<Record<string, string | undefined>> = [
+			{
+				TASK_BUDGET_PROFILE: 'super-strict',
+				TASK_BUDGET_LOCALE: 'fr',
+				TASK_BUDGET_STORAGE_FAILURE_POLICY: 'block-all',
+				TASK_BUDGET_MODEL_ALIASES: '{not-valid-json',
+			},
+			{
+				TASK_BUDGET_PROFILE: '   ',
+				TASK_BUDGET_LOCALE: '',
+				TASK_BUDGET_STORAGE_FAILURE_POLICY: 'invalid',
+				TASK_BUDGET_MODEL_ALIASES: '["openai/gpt-5","GPT5"]',
+			},
+			{
+				TASK_BUDGET_MODEL_ALIASES: '"just-a-json-string"',
+			},
+			{
+				TASK_BUDGET_MODEL_ALIASES: 'null',
+			},
+			{
+				TASK_BUDGET_MODEL_ALIASES: '12345',
+			},
+			{
+				TASK_BUDGET_MODEL_ALIASES: '{"__proto__":"bad","constructor":"bad","prototype":"bad"}',
+			},
+			{
+				TASK_BUDGET_MODEL_ALIASES: '__proto__=bad,constructor=bad,prototype=bad,no-equals-sign',
+			},
+		]
+
+		for (const envCase of invalidCases) {
+			expect(() => parseEnvConfig(envCase)).not.toThrow()
+			expect(parseEnvConfig(envCase)).toEqual({})
+		}
+	})
+
+	test('resolveRuntimeSettings applies userConfig < hostConfig < envConfig precedence and shallow-merges modelAliases', async () => {
+		const cfgDir = path.join(tmpDir, 'cfg-precedence')
+		await mkdir(cfgDir, { mode: 0o700 })
+		const cfgFile = path.join(cfgDir, 'config.json')
+		await writeFile(
+			cfgFile,
+			JSON.stringify({
+				profile: 'observe',
+				locale: 'en',
+				storageFailurePolicy: 'warn-allow',
+				modelAliases: {
+					'disk/only': 'DiskOnly',
+					'shared/host-env': 'FromDisk',
+					'shared/all': 'FromDisk',
+				},
+			}),
+			{ mode: 0o600 },
+		)
+
+		const diskLoaded = loadTrustedUserConfigSync({ TASK_BUDGET_CONFIG_PATH: cfgFile })
+		expect(diskLoaded.warning).toBeNull()
+
+		const settings = resolveRuntimeSettings({
+			userConfig: diskLoaded.config,
+			hostConfig: {
+				profile: 'strict-if-explicit',
+				locale: 'zh',
+				storageFailurePolicy: 'warn-allow',
+				modelAliases: {
+					'host/only': 'HostOnly',
+					'shared/host-env': 'FromHost',
+					'shared/all': 'FromHost',
+				},
+			},
+			env: {
+				TASK_BUDGET_PROFILE: 'strict',
+				TASK_BUDGET_LOCALE: 'auto',
+				TASK_BUDGET_STORAGE_FAILURE_POLICY: 'deny-readonly',
+				TASK_BUDGET_MODEL_ALIASES: JSON.stringify({
+					'env/only': 'EnvOnly',
+					'shared/all': 'FromEnv',
+				}),
+			},
+		})
+
+		expect(settings.budgetConfig.profile).toBe('strict')
+		expect(settings.budgetConfig.storageFailurePolicy).toBe('deny-readonly')
+		expect(settings.budgetConfig.disabledSource).toBeNull()
+		expect(settings.locale).toBe('auto')
+		expect(settings.modelAliases).toEqual({
+			'disk/only': 'DiskOnly',
+			'host/only': 'HostOnly',
+			'shared/host-env': 'FromHost',
+			'env/only': 'EnvOnly',
+			'shared/all': 'FromEnv',
+		})
+
+		// Invalid env values fall back cleanly to hostConfig / userConfig without overriding valid values.
+		const fallbackSettings = resolveRuntimeSettings({
+			userConfig: diskLoaded.config,
+			hostConfig: {
+				profile: 'strict-if-explicit',
+				locale: 'zh',
+			},
+			env: {
+				TASK_BUDGET_PROFILE: 'bogus',
+				TASK_BUDGET_LOCALE: 'bogus',
+				TASK_BUDGET_STORAGE_FAILURE_POLICY: 'bogus',
+				TASK_BUDGET_MODEL_ALIASES: '{broken',
+			},
+		})
+		expect(fallbackSettings.budgetConfig.profile).toBe('strict-if-explicit')
+		expect(fallbackSettings.budgetConfig.storageFailurePolicy).toBe('warn-allow')
+		expect(fallbackSettings.locale).toBe('zh')
+		expect(fallbackSettings.modelAliases).toEqual({
+			'disk/only': 'DiskOnly',
+			'shared/host-env': 'FromDisk',
+			'shared/all': 'FromDisk',
+		})
+
+		// TASK_BUDGET_DISABLE keeps highest disable precedence alongside the new env overrides.
+		const disabledSettings = resolveRuntimeSettings({
+			userConfig: diskLoaded.config,
+			env: {
+				TASK_BUDGET_DISABLE: 'true',
+				TASK_BUDGET_PROFILE: 'strict',
+				TASK_BUDGET_LOCALE: 'auto',
+			},
+		})
+		expect(disabledSettings.budgetConfig.profile).toBe('strict')
+		expect(disabledSettings.budgetConfig.disabledSource).toBe('env')
+		expect(disabledSettings.locale).toBe('auto')
 	})
 })

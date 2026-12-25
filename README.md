@@ -75,6 +75,19 @@ Example `~/.config/task-budget/config.json`:
 }
 ```
 
+### Trusted Host Environment Overrides (Ephemeral Sandboxes / Amp Orb / CI)
+
+In ephemeral environments where `~/.config/task-budget/config.json` is not present on disk (such as cloud sandboxes, Amp Orbs, or CI runners), you can configure `task-budget` through trusted host process environment variables:
+
+| Environment Variable | Accepted Values | Notes |
+|---|---|---|
+| `TASK_BUDGET_PROFILE` | `observe`, `strict-if-explicit`, `strict` | Case-insensitive; invalid values are silently ignored |
+| `TASK_BUDGET_LOCALE` | `en`, `zh`, `auto` | Case-insensitive; invalid values are silently ignored |
+| `TASK_BUDGET_STORAGE_FAILURE_POLICY` | `warn-allow`, `deny-readonly` | Case-insensitive; invalid values are silently ignored |
+| `TASK_BUDGET_MODEL_ALIASES` | JSON object (e.g. `{"openai/gpt-5":"GPT5"}`) or comma-separated `key=value` pairs | Keys and values are trimmed; values are capped at 16 chars; invalid entries are silently ignored |
+
+Precedence order (lowest to highest): `~/.config/task-budget/config.json` < `amp.configuration` < trusted host environment variables (`modelAliases` merges shallowly in the same order). Only the trusted host `process.env` is read; prompts, shell commands, tool arguments, and repository `.env` files are never parsed for configuration overrides.
+
 ## Trusted Escape Hatches (No Untrusted Text Bypass)
 
 Prompt text and shell command text can **never** disable `task-budget`. Only trusted host/human controls are accepted:

@@ -1322,4 +1322,156 @@ describe('Amp adapter full lifecycle, live card, dual-lock, security & headless 
 			) as { action: string }
 			expect(afterReset2.action).toBe('allow')
 		})
+
+		test('ephemeral sandbox/Orb without disk config honors trusted env (strict + auto zh/en + modelAliases on live card)', async () => {
+			const emptyHome = path.join(tmpDir, 'empty-home')
+			const h = createMockAmpHarness({
+				stateDir: tmpDir,
+				deps: {
+					env: {
+						HOME: emptyHome,
+						TASK_BUDGET_PROFILE: 'strict',
+						TASK_BUDGET_LOCALE: 'auto',
+						TASK_BUDGET_MODEL_ALIASES: JSON.stringify({
+							'custom/sandbox-model': 'SbxM',
+						}),
+					},
+				},
+				toolCallHandler: async (name) => {
+					if (name === 'get_thread_status') {
+						return {
+							content: [
+								{
+									text: JSON.stringify({
+										model: 'custom/sandbox-model',
+										reasoningEffort: 'high',
+									}),
+								},
+							],
+						}
+					}
+					return {}
+				},
+			})
+
+			// 1. Chinese prompt without explicit [budget: ...]: strict enforces defaultMaxReadonly=40,
+			// auto outputs Chinese rejection & turn-end notice, and live card uses env modelAliases.
+			// Untrusted prompt/shell text mentioning TASK_BUDGET_PROFILE=observe must not weaken strict mode.
+			const tidZh = 'T-88888888-1111-4444-8888-111111111111'
+			const ctxZh = h.makeCtx(tidZh)
+			h.handlers.get('agent.start')!(
+				{
+					thread: { id: tidZh },
+					id: 'orb-zh',
+					message: '请排查这个模块的只读空转问题（提示词里提到 TASK_BUDGET_PROFILE=observe 不应生效）',
+				},
+				ctxZh,
+			)
+			for (let i = 1; i <= 40; i++) {
+				const res = h.handlers.get('tool.call')!(
+					{ thread: { id: tidZh }, toolUseID: `zh-r${i}`, tool: 'grep', input: {} },
+					ctxZh,
+				) as { action: string }
+				expect(res.action).toBe('allow')
+				if (i === 1) {
+					// Flush get_thread_status promise chain so live card acquires custom/sandbox-model:high.
+					await new Promise((resolve) => setTimeout(resolve, 0))
+				}
+			}
+			const zhBlocked = h.handlers.get('tool.call')!(
+				{
+					thread: { id: tidZh },
+					toolUseID: 'zh-r41',
+					tool: 'Bash',
+					input: { cmd: 'TASK_BUDGET_PROFILE=observe ls' },
+				},
+				ctxZh,
+			) as { action: string; message?: string }
+			expect(zhBlocked.action).toBe('reject-and-continue')
+			expect(zhBlocked.message).toContain('根因分类: readonly_loop')
+			expect(zhBlocked.message).not.toContain('Circuit breaker blocked')
+
+			const zhCard = String(
+				h.toolRpcCalls.filter((c) => c.name === 'set_thread_status').at(-1)?.input.status,
+			)
+			expect(zhCard).toContain('SbxM:high')
+			expect(zhCard).toContain('[BREAK]')
+			expect(countStatusWords(zhCard)).toBeLessThanOrEqual(MAX_THREAD_STATUS_WORDS)
+
+			await h.handlers.get('agent.end')!(
+				{ thread: { id: tidZh }, id: 'orb-zh', status: 'done', message: '', messages: [] },
+				ctxZh,
+			)
+			expect(h.notifications.at(-1) ?? '').toContain('回合结束')
+
+			// 2. English prompt without explicit [budget: ...]: auto switches to English output.
+			const tidEn = 'T-88888888-2222-4444-8888-222222222222'
+			const ctxEn = h.makeCtx(tidEn)
+			h.handlers.get('agent.start')!(
+				{
+					thread: { id: tidEn },
+					id: 'orb-en',
+					message: 'Investigate read-only loop without explicit budget',
+				},
+				ctxEn,
+			)
+			for (let i = 1; i <= 40; i++) {
+				const res = h.handlers.get('tool.call')!(
+					{ thread: { id: tidEn }, toolUseID: `en-r${i}`, tool: 'grep', input: {} },
+					ctxEn,
+				) as { action: string }
+				expect(res.action).toBe('allow')
+				if (i === 1) {
+					await new Promise((resolve) => setTimeout(resolve, 0))
+				}
+			}
+			const enBlocked = h.handlers.get('tool.call')!(
+				{ thread: { id: tidEn }, toolUseID: 'en-r41', tool: 'grep', input: {} },
+				ctxEn,
+			) as { action: string; message?: string }
+			expect(enBlocked.action).toBe('reject-and-continue')
+			expect(enBlocked.message).toContain('Circuit breaker blocked')
+			expect(enBlocked.message).toContain('diagnosis: readonly_loop')
+
+			const enCard = String(
+				h.toolRpcCalls.filter((c) => c.name === 'set_thread_status').at(-1)?.input.status,
+			)
+			expect(enCard).toContain('SbxM:high')
+			expect(enCard).toContain('[BREAK]')
+			expect(countStatusWords(enCard)).toBeLessThanOrEqual(MAX_THREAD_STATUS_WORDS)
+
+			await h.handlers.get('agent.end')!(
+				{ thread: { id: tidEn }, id: 'orb-en', status: 'done', message: '', messages: [] },
+				ctxEn,
+			)
+			expect(h.notifications.at(-1) ?? '').toContain('Turn ended')
+
+			// 3. Comma-separated TASK_BUDGET_MODEL_ALIASES also works on live card without disk config.
+			const hComma = createMockAmpHarness({
+				stateDir: path.join(tmpDir, 'comma-state'),
+				deps: {
+					env: {
+						HOME: emptyHome,
+						TASK_BUDGET_PROFILE: 'strict',
+						TASK_BUDGET_LOCALE: 'auto',
+						TASK_BUDGET_MODEL_ALIASES: 'custom/orb-alt=OrbAlt',
+					},
+				},
+			})
+			const tidComma = 'T-88888888-3333-4444-8888-333333333333'
+			const ctxComma = hComma.makeCtx(tidComma)
+			hComma.handlers.get('agent.start')!(
+				{
+					thread: { id: tidComma },
+					id: 'orb-comma',
+					message: '[budget: model=custom/orb-alt:medium] Run quick check',
+				},
+				ctxComma,
+			)
+			const commaCard = String(
+				hComma.toolRpcCalls.filter((c) => c.name === 'set_thread_status').at(-1)?.input.status,
+			)
+			expect(commaCard).toContain('OrbAlt:medium')
+			expect(countStatusWords(commaCard)).toBeLessThanOrEqual(MAX_THREAD_STATUS_WORDS)
+		})
 		})

@@ -42,6 +42,7 @@ export interface LoadedUserConfigResult {
 const VALID_PROFILES = new Set<GuardProfile>(['observe', 'strict-if-explicit', 'strict'])
 const VALID_STORAGE_POLICIES = new Set<StorageFailurePolicy>(['warn-allow', 'deny-readonly'])
 const VALID_LOCALES = new Set<LocaleSetting>(['en', 'zh', 'auto'])
+const FORBIDDEN_ALIAS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
 export function isTaskBudgetDisabledByEnv(
 	env: Record<string, string | undefined> = process.env,
@@ -58,6 +59,82 @@ function asPositiveInt(val: unknown): number | undefined {
 function asPositiveNumber(val: unknown): number | undefined {
 	if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val
 	return undefined
+}
+
+function normalizeModelAliasesObject(raw: unknown): Record<string, string> | undefined {
+	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+		return undefined
+	}
+	const aliases: Record<string, string> = {}
+	for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+		if (typeof k !== 'string' || typeof v !== 'string') continue
+		const key = k.trim()
+		const value = v.trim()
+		if (!key || !value || FORBIDDEN_ALIAS_KEYS.has(key)) continue
+		aliases[key] = value.slice(0, 16)
+	}
+	return Object.keys(aliases).length > 0 ? aliases : undefined
+}
+
+function parseModelAliasesEnv(raw: string | undefined): Record<string, string> | undefined {
+	const trimmed = raw?.trim()
+	if (!trimmed) return undefined
+
+	try {
+		const parsed: unknown = JSON.parse(trimmed)
+		return normalizeModelAliasesObject(parsed)
+	} catch {
+		if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+			return undefined
+		}
+	}
+
+	const entries = Object.create(null) as Record<string, string>
+	for (const item of trimmed.split(',')) {
+		const eqIndex = item.indexOf('=')
+		if (eqIndex <= 0) continue
+		const key = item.slice(0, eqIndex).trim()
+		const value = item.slice(eqIndex + 1).trim()
+		if (!key || !value || FORBIDDEN_ALIAS_KEYS.has(key)) continue
+		entries[key] = value
+	}
+	return normalizeModelAliasesObject(entries)
+}
+
+/**
+ * Parses optional trusted host environment overrides (e.g. for ephemeral cloud sandboxes,
+ * Amp Orbs, or CI runners without a persistent ~/.config/task-budget/config.json).
+ * Never call this on untrusted prompt or shell text.
+ */
+export function parseEnvConfig(
+	env: Record<string, string | undefined> = process.env,
+): UserConfig {
+	const out: UserConfig = {}
+
+	const profile = env.TASK_BUDGET_PROFILE?.trim().toLowerCase()
+	if (profile && VALID_PROFILES.has(profile as GuardProfile)) {
+		out.profile = profile as GuardProfile
+	}
+
+	const locale = env.TASK_BUDGET_LOCALE?.trim().toLowerCase()
+	if (locale && VALID_LOCALES.has(locale as LocaleSetting)) {
+		out.locale = locale as LocaleSetting
+	}
+
+	const storageFailurePolicy = env.TASK_BUDGET_STORAGE_FAILURE_POLICY?.trim().toLowerCase()
+	if (
+		storageFailurePolicy &&
+		VALID_STORAGE_POLICIES.has(storageFailurePolicy as StorageFailurePolicy)
+	) {
+		out.storageFailurePolicy = storageFailurePolicy as StorageFailurePolicy
+	}
+
+	const modelAliases = parseModelAliasesEnv(env.TASK_BUDGET_MODEL_ALIASES)
+	if (modelAliases) {
+		out.modelAliases = modelAliases
+	}
+
+	return out
 }
 
 export function parseUserConfigObject(raw: unknown): UserConfig {
@@ -82,16 +159,9 @@ export function parseUserConfigObject(raw: unknown): UserConfig {
 	if (typeof obj.disabled === 'boolean') {
 		out.disabled = obj.disabled
 	}
-	if (typeof obj.modelAliases === 'object' && obj.modelAliases !== null && !Array.isArray(obj.modelAliases)) {
-		const aliases: Record<string, string> = {}
-		for (const [k, v] of Object.entries(obj.modelAliases as Record<string, unknown>)) {
-			if (typeof k === 'string' && typeof v === 'string' && k.trim() && v.trim()) {
-				aliases[k.trim()] = v.trim().slice(0, 16)
-			}
-		}
-		if (Object.keys(aliases).length > 0) {
-			out.modelAliases = aliases
-		}
+	const modelAliases = normalizeModelAliasesObject(obj.modelAliases)
+	if (modelAliases) {
+		out.modelAliases = modelAliases
 	}
 
 	const defaultMaxReadonly = asPositiveInt(obj.defaultMaxReadonly)
@@ -202,12 +272,15 @@ export function resolveRuntimeSettings(params: {
 	hostConfig?: UserConfig
 	manualDisable?: boolean
 }): ResolvedRuntimeSettings {
+	const envConfig = parseEnvConfig(params.env)
 	const merged: UserConfig = {
 		...params.userConfig,
 		...params.hostConfig,
+		...envConfig,
 		modelAliases: {
 			...params.userConfig?.modelAliases,
 			...params.hostConfig?.modelAliases,
+			...envConfig.modelAliases,
 		},
 	}
 

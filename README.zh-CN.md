@@ -22,6 +22,19 @@ cp examples/personal-strict.config.json ~/.config/task-budget/config.json
 chmod 600 ~/.config/task-budget/config.json
 ```
 
+### 受信任宿主环境变量覆盖（临时沙箱 / Amp Orb / CI）
+
+在磁盘上不存在 `~/.config/task-budget/config.json` 的临时环境（如云沙箱、Amp Orb 或 CI Runner）中，可通过受信任宿主进程环境变量配置运行时选项：
+
+| 环境变量 | 允许值 | 说明 |
+|---|---|---|
+| `TASK_BUDGET_PROFILE` | `observe`、`strict-if-explicit`、`strict` | 去空白转小写；非法值静默忽略 |
+| `TASK_BUDGET_LOCALE` | `en`、`zh`、`auto` | 去空白转小写；非法值静默忽略 |
+| `TASK_BUDGET_STORAGE_FAILURE_POLICY` | `warn-allow`、`deny-readonly` | 去空白转小写；非法值静默忽略 |
+| `TASK_BUDGET_MODEL_ALIASES` | JSON 对象（如 `{"openai/gpt-5":"GPT5"}`）或逗号分隔 `key=value` | 键值去空白、别名上限 16 字符；非法输入静默忽略 |
+
+配置优先级（从低到高）：磁盘文件（`~/.config/task-budget/config.json`）< 宿主配置（`amp.configuration`）< 受信任宿主环境变量（`modelAliases` 按同优先级浅合并）。上述变量仅从受信任宿主进程 `process.env` 读取，绝不从提示词、Shell 命令文本或仓库 `.env` 文件解析。
+
 ## 构建与安全同步到 Amp 插件目录
 
 ```bash
