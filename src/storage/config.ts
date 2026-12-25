@@ -101,6 +101,14 @@ function parseModelAliasesEnv(raw: string | undefined): Record<string, string> |
 	return normalizeModelAliasesObject(entries)
 }
 
+function parsePositiveIntEnv(raw: string | undefined): number | undefined {
+	const trimmed = raw?.trim()
+	if (!trimmed || !/^\d+$/.test(trimmed)) return undefined
+	const parsed = Number(trimmed)
+	if (!Number.isSafeInteger(parsed) || parsed <= 0) return undefined
+	return parsed
+}
+
 /**
  * Parses optional trusted host environment overrides (e.g. for ephemeral cloud sandboxes,
  * Amp Orbs, or CI runners without a persistent ~/.config/task-budget/config.json).
@@ -132,6 +140,31 @@ export function parseEnvConfig(
 	const modelAliases = parseModelAliasesEnv(env.TASK_BUDGET_MODEL_ALIASES)
 	if (modelAliases) {
 		out.modelAliases = modelAliases
+	}
+
+	const defaultMaxReadonly = parsePositiveIntEnv(env.TASK_BUDGET_DEFAULT_MAX_READONLY)
+	if (defaultMaxReadonly !== undefined) out.defaultMaxReadonly = defaultMaxReadonly
+
+	const defaultMaxSameFileReads = parsePositiveIntEnv(env.TASK_BUDGET_DEFAULT_MAX_SAME_FILE_READS)
+	if (defaultMaxSameFileReads !== undefined) {
+		out.defaultMaxSameFileReads = defaultMaxSameFileReads
+	}
+
+	const readonlyTaskMaxReadonly = parsePositiveIntEnv(env.TASK_BUDGET_READONLY_TASK_MAX_READONLY)
+	if (readonlyTaskMaxReadonly !== undefined) {
+		out.readonlyTaskMaxReadonly = readonlyTaskMaxReadonly
+	}
+
+	const readonlyTaskMaxSameFileReads = parsePositiveIntEnv(
+		env.TASK_BUDGET_READONLY_TASK_MAX_SAME_FILE_READS,
+	)
+	if (readonlyTaskMaxSameFileReads !== undefined) {
+		out.readonlyTaskMaxSameFileReads = readonlyTaskMaxSameFileReads
+	}
+
+	const maxReadonlyRecoveries = parsePositiveIntEnv(env.TASK_BUDGET_MAX_READONLY_RECOVERIES)
+	if (maxReadonlyRecoveries !== undefined) {
+		out.maxReadonlyRecoveries = maxReadonlyRecoveries
 	}
 
 	return out

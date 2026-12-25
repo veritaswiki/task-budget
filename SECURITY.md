@@ -23,7 +23,7 @@ Every trusted disable or manual lock reset surfaces `disabled:<source>` on the s
 
 ### Trusted Host Environment Configuration Overrides
 
-For ephemeral sandboxes, Amp Orbs, and CI runners without persistent `~/.config/task-budget/config.json`, `task-budget` also accepts four optional configuration variables strictly from the trusted host `process.env`: `TASK_BUDGET_PROFILE`, `TASK_BUDGET_LOCALE`, `TASK_BUDGET_STORAGE_FAILURE_POLICY`, and `TASK_BUDGET_MODEL_ALIASES`.
+For ephemeral sandboxes, Amp Orbs, and CI runners without persistent `~/.config/task-budget/config.json`, `task-budget` also accepts optional configuration variables strictly from the trusted host `process.env`: `TASK_BUDGET_PROFILE`, `TASK_BUDGET_LOCALE`, `TASK_BUDGET_STORAGE_FAILURE_POLICY`, `TASK_BUDGET_MODEL_ALIASES`, `TASK_BUDGET_DEFAULT_MAX_READONLY`, `TASK_BUDGET_DEFAULT_MAX_SAME_FILE_READS`, `TASK_BUDGET_READONLY_TASK_MAX_READONLY`, `TASK_BUDGET_READONLY_TASK_MAX_SAME_FILE_READS`, and `TASK_BUDGET_MAX_READONLY_RECOVERIES`.
 
 - **Precedence**: `~/.config/task-budget/config.json` < `amp.configuration` < trusted host environment variables (`modelAliases` merges shallowly in the same order).
 - **Trust Boundary & Fail-Safe Parsing**: Only the host process environment is read—never prompts, tool inputs, shell commands, or repository `.env` files. Unrecognized or malformed values are silently ignored without throwing.

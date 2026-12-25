@@ -85,6 +85,11 @@ In ephemeral environments where `~/.config/task-budget/config.json` is not prese
 | `TASK_BUDGET_LOCALE` | `en`, `zh`, `auto` | Case-insensitive; invalid values are silently ignored |
 | `TASK_BUDGET_STORAGE_FAILURE_POLICY` | `warn-allow`, `deny-readonly` | Case-insensitive; invalid values are silently ignored |
 | `TASK_BUDGET_MODEL_ALIASES` | JSON object (e.g. `{"openai/gpt-5":"GPT5"}`) or comma-separated `key=value` pairs | Keys and values are trimmed; values are capped at 16 chars; invalid entries are silently ignored |
+| `TASK_BUDGET_DEFAULT_MAX_READONLY` | Positive integer (default `40`) | Overrides `defaultMaxReadonly`; empty, zero, negative, or non-integer values are silently ignored |
+| `TASK_BUDGET_DEFAULT_MAX_SAME_FILE_READS` | Positive integer (default `6`) | Overrides `defaultMaxSameFileReads`; empty, zero, negative, or non-integer values are silently ignored |
+| `TASK_BUDGET_READONLY_TASK_MAX_READONLY` | Positive integer (default `80`) | Overrides `readonlyTaskMaxReadonly`; empty, zero, negative, or non-integer values are silently ignored |
+| `TASK_BUDGET_READONLY_TASK_MAX_SAME_FILE_READS` | Positive integer (default `12`) | Overrides `readonlyTaskMaxSameFileReads`; empty, zero, negative, or non-integer values are silently ignored |
+| `TASK_BUDGET_MAX_READONLY_RECOVERIES` | Positive integer (default `3`) | Overrides `maxReadonlyRecoveries`; empty, zero, negative, or non-integer values are silently ignored |
 
 Precedence order (lowest to highest): `~/.config/task-budget/config.json` < `amp.configuration` < trusted host environment variables (`modelAliases` merges shallowly in the same order). Only the trusted host `process.env` is read; prompts, shell commands, tool arguments, and repository `.env` files are never parsed for configuration overrides.
 

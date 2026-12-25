@@ -380,4 +380,79 @@ describe('Storage security boundaries, salted ledger & trusted user config', () 
 		expect(disabledSettings.budgetConfig.disabledSource).toBe('env')
 		expect(disabledSettings.locale).toBe('auto')
 	})
+
+	test('parseEnvConfig parses positive-integer threshold overrides and silently ignores invalid values', () => {
+		const valid = parseEnvConfig({
+			TASK_BUDGET_DEFAULT_MAX_READONLY: ' 60 ',
+			TASK_BUDGET_DEFAULT_MAX_SAME_FILE_READS: '10',
+			TASK_BUDGET_READONLY_TASK_MAX_READONLY: '120',
+			TASK_BUDGET_READONLY_TASK_MAX_SAME_FILE_READS: '16',
+			TASK_BUDGET_MAX_READONLY_RECOVERIES: '5',
+		})
+		expect(valid).toEqual({
+			defaultMaxReadonly: 60,
+			defaultMaxSameFileReads: 10,
+			readonlyTaskMaxReadonly: 120,
+			readonlyTaskMaxSameFileReads: 16,
+			maxReadonlyRecoveries: 5,
+		})
+
+		const invalidValues = ['', '   ', '0', '-1', 'abc', '12.5', '1e2', '+5', '0x10', '99999999999999999999999']
+		for (const bad of invalidValues) {
+			const parsed = parseEnvConfig({
+				TASK_BUDGET_DEFAULT_MAX_READONLY: bad,
+				TASK_BUDGET_DEFAULT_MAX_SAME_FILE_READS: bad,
+				TASK_BUDGET_READONLY_TASK_MAX_READONLY: bad,
+				TASK_BUDGET_READONLY_TASK_MAX_SAME_FILE_READS: bad,
+				TASK_BUDGET_MAX_READONLY_RECOVERIES: bad,
+			})
+			expect(parsed).toEqual({})
+		}
+	})
+
+	test('resolveRuntimeSettings applies threshold precedence (userConfig < hostConfig < envConfig) and preserves defaults on invalid env', () => {
+		// Defaults preserved when nothing is set or env values are invalid.
+		const defaultsWithInvalidEnv = resolveRuntimeSettings({
+			env: {
+				TASK_BUDGET_DEFAULT_MAX_READONLY: '0',
+				TASK_BUDGET_DEFAULT_MAX_SAME_FILE_READS: '-1',
+				TASK_BUDGET_READONLY_TASK_MAX_READONLY: 'abc',
+				TASK_BUDGET_READONLY_TASK_MAX_SAME_FILE_READS: '12.5',
+				TASK_BUDGET_MAX_READONLY_RECOVERIES: '',
+			},
+		})
+		expect(defaultsWithInvalidEnv.budgetConfig.defaultMaxReadonly).toBe(40)
+		expect(defaultsWithInvalidEnv.budgetConfig.defaultMaxSameFileReads).toBe(6)
+		expect(defaultsWithInvalidEnv.budgetConfig.readonlyTaskMaxReadonly).toBe(80)
+		expect(defaultsWithInvalidEnv.budgetConfig.readonlyTaskMaxSameFileReads).toBe(12)
+		expect(defaultsWithInvalidEnv.budgetConfig.maxReadonlyRecoveries).toBe(3)
+
+		// env overrides both hostConfig and userConfig; invalid env falls back to hostConfig / userConfig.
+		const merged = resolveRuntimeSettings({
+			userConfig: {
+				defaultMaxReadonly: 45,
+				defaultMaxSameFileReads: 7,
+				readonlyTaskMaxReadonly: 90,
+				readonlyTaskMaxSameFileReads: 13,
+				maxReadonlyRecoveries: 2,
+			},
+			hostConfig: {
+				defaultMaxReadonly: 50,
+				defaultMaxSameFileReads: 8,
+				readonlyTaskMaxReadonly: 100,
+			},
+			env: {
+				TASK_BUDGET_DEFAULT_MAX_READONLY: '60',
+				TASK_BUDGET_DEFAULT_MAX_SAME_FILE_READS: '10',
+				TASK_BUDGET_READONLY_TASK_MAX_READONLY: 'invalid',
+				TASK_BUDGET_READONLY_TASK_MAX_SAME_FILE_READS: '16',
+				TASK_BUDGET_MAX_READONLY_RECOVERIES: '0',
+			},
+		})
+		expect(merged.budgetConfig.defaultMaxReadonly).toBe(60)
+		expect(merged.budgetConfig.defaultMaxSameFileReads).toBe(10)
+		expect(merged.budgetConfig.readonlyTaskMaxReadonly).toBe(100)
+		expect(merged.budgetConfig.readonlyTaskMaxSameFileReads).toBe(16)
+		expect(merged.budgetConfig.maxReadonlyRecoveries).toBe(2)
+	})
 })

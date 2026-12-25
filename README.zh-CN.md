@@ -32,6 +32,11 @@ chmod 600 ~/.config/task-budget/config.json
 | `TASK_BUDGET_LOCALE` | `en`、`zh`、`auto` | 去空白转小写；非法值静默忽略 |
 | `TASK_BUDGET_STORAGE_FAILURE_POLICY` | `warn-allow`、`deny-readonly` | 去空白转小写；非法值静默忽略 |
 | `TASK_BUDGET_MODEL_ALIASES` | JSON 对象（如 `{"openai/gpt-5":"GPT5"}`）或逗号分隔 `key=value` | 键值去空白、别名上限 16 字符；非法输入静默忽略 |
+| `TASK_BUDGET_DEFAULT_MAX_READONLY` | 正整数（默认 `40`） | 覆盖 `defaultMaxReadonly`；空值、零、负数或非整数静默忽略 |
+| `TASK_BUDGET_DEFAULT_MAX_SAME_FILE_READS` | 正整数（默认 `6`） | 覆盖 `defaultMaxSameFileReads`；空值、零、负数或非整数静默忽略 |
+| `TASK_BUDGET_READONLY_TASK_MAX_READONLY` | 正整数（默认 `80`） | 覆盖 `readonlyTaskMaxReadonly`；空值、零、负数或非整数静默忽略 |
+| `TASK_BUDGET_READONLY_TASK_MAX_SAME_FILE_READS` | 正整数（默认 `12`） | 覆盖 `readonlyTaskMaxSameFileReads`；空值、零、负数或非整数静默忽略 |
+| `TASK_BUDGET_MAX_READONLY_RECOVERIES` | 正整数（默认 `3`） | 覆盖 `maxReadonlyRecoveries`；空值、零、负数或非整数静默忽略 |
 
 配置优先级（从低到高）：磁盘文件（`~/.config/task-budget/config.json`）< 宿主配置（`amp.configuration`）< 受信任宿主环境变量（`modelAliases` 按同优先级浅合并）。上述变量仅从受信任宿主进程 `process.env` 读取，绝不从提示词、Shell 命令文本或仓库 `.env` 文件解析。
 
